@@ -1,8 +1,11 @@
+from __future__ import annotations
 
+import shutil
 import subprocess
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date
+from enum import Enum
 from pathlib import Path
 
 from log import get_logger
@@ -12,6 +15,12 @@ logger = get_logger(__name__)
 
 volume_landing = 'dbfs:/Volumes/workspace/emi/landing/'
 
+
+class VolumeCheck(Enum):
+    MATCH = 'match'
+    DIFFERENT = 'different'
+    ERROR = 'error'
+    
 
 @dataclass
 class VolumeRecord:
@@ -33,7 +42,7 @@ class VolumeRecord:
         self.absolute_path = volume_landing + self.relative_path
 
 
-def validate_volume_file(volume_record: VolumeRecord, manifest_hash: str) -> bool:
+def volume_match(volume_record: VolumeRecord, manifest_hash: str) -> bool:
     # check if the object exists in the volume
     # if it does, hash the object and compare to the manifest
     args = [
@@ -71,6 +80,10 @@ def validate_volume_file(volume_record: VolumeRecord, manifest_hash: str) -> boo
     hash_matches = True if manifest_hash == volume_record.sha256 else False
     logger.info(f'{hash_matches = }')
     return file_in_volume and hash_matches
+
+
+def _run(*args: str) -> subprocess.CompletedProcess | None:
+    binary = shutil.which('databricks') 
 
 
 def copy_file_to_volume(volume_record: VolumeRecord) -> bool:

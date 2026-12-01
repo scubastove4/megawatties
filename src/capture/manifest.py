@@ -1,4 +1,5 @@
 """Local record of captured files. An unchanged checksum is not written again."""
+from __future__ import annotations
 
 import json
 

@@ -1,4 +1,5 @@
 """Fetch final-energy CSVs into data/landing. HTTP 404 means the file is not published yet."""
+from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field

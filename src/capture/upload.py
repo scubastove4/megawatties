@@ -1,10 +1,11 @@
+from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
 from capture.manifest import _disk_matches, Manifest
-from capture.volume import copy_file_to_volume, validate_volume_file, VolumeRecord
+from capture.volume import copy_file_to_volume, volume_match, VolumeRecord
 from log import get_logger
 from shared.filenames import _dates
 
@@ -116,62 +117,60 @@ def upload_file(*, manifest: Manifest, report: UploadReport, landing_path: Path,
 
     for item in manifest.files.values():
         relative_path = item.relative_path
-        manifest_hash = item.sha256
-
-        local_file_path = landing_path / relative_path
-        volume_record = VolumeRecord(relative_path=relative_path, trading_date=dt,
-                                     local_file_path=str(local_file_path))
-        volume_record.set_paths(kind)
 
         logger.info(f'Copying a `{item.status}` file.')
 
         if not item.observations or not item.local_exists:
             report.missing_file.append(relative_path) # may want to add a check to see if local_exists status is accurate
             logger.info(f'File at {relative_path} does not exist, skipping copy.')
-        else:  # at this point if there's at least one observation, assume it's downloaded and available to be uploaded
-            # if the local copy exists/file is downloaded
-                # check if the object exists in the volume
-                    # if it does, hash the object and compare to the manifest
-                        # if they match, change manifest status to uploaded, but add filename to 'skipped' -> status['skipped'].append(filename)
+            continue
 
-            if validate_volume_file(volume_record, manifest_hash):
-                report.skipped.append(relative_path)
-                if not item.uploaded:
-                    item.uploaded = True
-                    logger.info(f'File existed on volume but was marked as uploaded = False. Updated status to True.')
-                logger.info('Skipping copy to the Volume.')
-                continue
+        manifest_hash = item.sha256
+        local_file_path = landing_path / relative_path
+        volume_record = VolumeRecord(relative_path=relative_path, trading_date=dt,
+                                    local_file_path=str(local_file_path))
+        volume_record.set_paths(kind)
+        
+        # at this point if there's at least one observation, assume it's downloaded and available to be uploaded
+        # if the local copy exists/file is downloaded
+            # check if the object exists in the volume
+                # if it does, hash the object and compare to the manifest
+                    # if they match, change manifest status to uploaded, but add filename to 'skipped' -> status['skipped'].append(filename)
 
-            else:
-                # validate the local file against the manifest hash
-                # failed if they don't match
-                logger.info('File does not exist on the Volume or existing version is corrupted, proceeding with the copy.')
-                if not validate_local_file(local_file_path, manifest_hash=manifest_hash):
-                    report.failed.append(relative_path)
-                    logger.error(f'Hash of file on disk does not match hash in manifest, local file may have been corrupted. File path: {relative_path}')
-                    continue
+        if volume_match(volume_record, manifest_hash):
+            report.skipped.append(relative_path)
+            if not item.uploaded:
+                item.uploaded = True
+                logger.info(f'File existed on volume but was marked as uploaded = False. Updated status to True.')
+            logger.info('Skipping copy to the Volume.')
+            continue
 
-                else:
-                    # if they do match, copy the file to the volume
-                    copy_status = copy_file_to_volume(volume_record)
+        # validate the local file against the manifest hash
+        # failed if they don't match
+        logger.info('File does not exist on the Volume or existing version is corrupted, proceeding with the copy.')
+        if not validate_local_file(local_file_path, manifest_hash=manifest_hash):
+            report.failed.append(relative_path)
+            logger.error(f'Hash of file on disk does not match hash in manifest, local file may have been corrupted. File path: {relative_path}')
+            continue
 
-                    # if it fails, log the fail and add to failed in UploadReport
-                    if not copy_status:
-                        report.failed.append(relative_path)
-                        logger.error(f'Copy of {relative_path} to the Volume failed.')
-                        continue
+        # if they do match, copy the file to the volume
+        # if it fails, log the fail and add to failed in UploadReport
+        if not copy_file_to_volume(volume_record):
+            report.failed.append(relative_path)
+            logger.error(f'Copy of {relative_path} to the Volume failed.')
+            continue
 
-                    # hash it, compare the hash to the hash in the manifest
-                    if not validate_volume_file(volume_record, manifest_hash):
-                        # if the hashes don't match, add filename to 'failed' -> status['failed'].append(filename)
-                        report.failed.append(relative_path)
-                        logger.error(f'File {relative_path} copied to the Volume, but hash does not match hash in manifest - Incomplete.')
-                        continue
+        # hash it, compare the hash to the hash in the manifest
+        if not volume_match(volume_record, manifest_hash):
+            # if the hashes don't match, add filename to 'failed' -> status['failed'].append(filename)
+            report.failed.append(relative_path)
+            logger.error(f'File {relative_path} copied to the Volume, but hash does not match hash in manifest - Incomplete.')
+            continue
 
-                    # if the hashes match, change the manifest status to uploaded, and add filename to 'uploaded' -> status['uploaded'].append(filename)
-                    logger.info(f'Copy of {relative_path} to the Volume succeeded.')
-                    report.uploaded.append(relative_path)
-                    item.uploaded = True
+        # if the hashes match, change the manifest status to uploaded, and add filename to 'uploaded' -> status['uploaded'].append(filename)
+        logger.info(f'Copy of {relative_path} to the Volume succeeded.')
+        report.uploaded.append(relative_path)
+        item.uploaded = True
 
     return manifest, report
 
