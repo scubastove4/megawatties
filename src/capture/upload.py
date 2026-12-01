@@ -146,7 +146,7 @@ def upload_file(*,
         # if it does, hash the object and compare to the manifest
         # if they match, change manifest status to uploaded, but add filename to 'skipped' -> status['skipped'].append(filename)
         volume_file_path = generate_volume_file_path(relative_path)
-        match_flag = volume_match(volume_file_path, manifest_hash)
+        match_flag = matcher(volume_file_path, manifest_hash)
         if match_flag is VolumeCheck.MATCH:
             report.skipped.append(relative_path)
             item.uploaded = True
@@ -161,14 +161,14 @@ def upload_file(*,
 
         # if match_flag = VolumeCheck.NOT_FOUND or VolumeCheck.DIFFERENT, proceed with the copy
         # if it fails, add the path to the failed list
-        if copy_file_to_volume(str(local_file_path), volume_file_path) != 'completed':
+        if copier(str(local_file_path), volume_file_path) != 'completed':
             report.failed.append(relative_path)
             logger.error(f'Copy of {relative_path} to the Volume failed.')
             continue
 
         # hash it, compare the hash to the hash in the manifest
         # if the hashes don't match, add filename to the failed list
-        match_flag = volume_match(volume_file_path, manifest_hash)
+        match_flag = matcher(volume_file_path, manifest_hash)
         if match_flag is VolumeCheck.NOT_FOUND:
             report.failed.append(relative_path)
             logger.error(

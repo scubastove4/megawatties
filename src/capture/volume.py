@@ -110,7 +110,7 @@ def confirm_or_make_volume_dir(kind: str, date_string: str) -> tuple[bool, str]:
     return True, dated_folder_volume_path
 
 
-def _confirm_dir(dated_folder_volume_path: str) -> VolumeCheck:
+def _confirm_dir(dated_folder_volume_path: str) -> str:
     result = _run('fs', 'ls', dated_folder_volume_path)
     status = result.status()
 
@@ -126,7 +126,7 @@ def _confirm_dir(dated_folder_volume_path: str) -> VolumeCheck:
     return status
 
 
-def _make_dir(dated_folder_volume_path: str) -> VolumeCheck:
+def _make_dir(dated_folder_volume_path: str) -> str:
     result = _run('fs', 'mkdirs', dated_folder_volume_path)
     status = result.status()
 
