@@ -4,9 +4,7 @@ import shutil
 import subprocess
 
 from dataclasses import dataclass
-from datetime import date
 from enum import Enum
-from pathlib import Path
 
 from log import get_logger
 from shared.checksums import sha256_hex
@@ -16,164 +14,150 @@ logger = get_logger(__name__)
 volume_landing = 'dbfs:/Volumes/workspace/emi/landing/'
 
 
+@dataclass(frozen=True)
+class CliResult:
+    completed: subprocess.CompletedProcess | None = None
+    absent: bool = False
+    timeout: bool = False
+    missing_binary: bool = False
+    unexpected_error: bool = False
+
+    def status(self) -> str:
+        if self.missing_binary:
+            return 'missing_binary'
+        if self.timeout:
+            return 'timeout'
+        if self.absent:
+            return 'absent'
+        if self.unexpected_error or self.completed is None:
+            return 'unexpected_error'
+        return 'completed'
+
+
 class VolumeCheck(Enum):
     MATCH = 'match'
     DIFFERENT = 'different'
+    NOT_FOUND = 'not_found'
     ERROR = 'error'
-    
-
-@dataclass
-class VolumeRecord:
-    relative_path: str
-    trading_date: date
-    local_file_path: str
-    sha256: str | None = None
-    parent_dir: str | None = None
-    absolute_path: str | None = None
-
-    def set_paths(self, kind):
-        self.set_parent_dir(kind)
-        self.set_absolute_path()
-
-    def set_parent_dir(self, kind):
-        self.parent_dir = volume_landing + f'{kind}/{self.trading_date}'
-
-    def set_absolute_path(self):
-        self.absolute_path = volume_landing + self.relative_path
 
 
-def volume_match(volume_record: VolumeRecord, manifest_hash: str) -> bool:
+def generate_volume_file_path(relative_path):
+    return volume_landing + relative_path
+
+
+def volume_match(volume_file_path: str, manifest_hash: str) -> VolumeCheck:
     # check if the object exists in the volume
     # if it does, hash the object and compare to the manifest
-    args = [
-        '/opt/homebrew/bin/databricks', 'fs', 'cat',
-        volume_record.absolute_path,
-        '--profile', 'megawatties',
-    ]
 
+    result = _run('fs', 'cat', volume_file_path)
+    status = result.status()
+
+    if status not in ('completed', 'absent'):
+        logger.error(f'Error checking if file is in volume: {status}.')
+        return VolumeCheck.ERROR
+
+    if status == 'absent':
+        logger.info(f'File is not in volume at path: {volume_file_path}.')
+        return VolumeCheck.NOT_FOUND
+
+    logger.info(f'File is in volume at path: {volume_file_path}.')
+    sha256 = sha256_hex(result.completed.stdout)
+    logger.info(f'Hash of file in volume: {sha256}.')
+    hash_matches = True if manifest_hash == sha256 else False
+    logger.info(f'Hash matches manifest hash: {hash_matches}.')
+
+    return VolumeCheck.MATCH if hash_matches else VolumeCheck.DIFFERENT
+
+
+def copy_file_to_volume(local_file_path: str, volume_file_path: str) -> str:
+    result = _run('fs', 'cp', local_file_path, volume_file_path)
+    status = result.status()
+
+    if status not in ('completed', 'absent'):
+        logger.error(f'Error copying file to volume: {status}.')
+        return status
+
+    if status == 'absent':
+        logger.error('`absent` status should not exist here, so something is wrong.')
+        return status
+
+    logger.info(f'File copied to volume at path: {volume_file_path}.')
+    return status
+
+
+def confirm_or_make_volume_dir(kind: str, date_string: str) -> tuple[bool, str]:
+    dated_folder_volume_path = f'dbfs:/Volumes/workspace/emi/landing/{kind}/{date_string}'
+    message = f'Directory at volume path {dated_folder_volume_path} exists.'
+
+    logger.info(f'Checking if directory at volume path {dated_folder_volume_path} exists.')
+    status = _confirm_dir(dated_folder_volume_path)
+
+    if status not in ('completed', 'absent'):
+        logger.error(f'Unable to confirm directory exists at {dated_folder_volume_path}')
+        return False, dated_folder_volume_path
+
+    if status == 'absent':
+        logger.info(f'Directory does not exist at {dated_folder_volume_path}. Creating directory.')
+        status = _make_dir(dated_folder_volume_path)
+
+        if status != 'completed':
+            logger.error(f'Unable to make directory at {dated_folder_volume_path}')
+            return False, dated_folder_volume_path
+
+        message = f'Created directory at volume path {dated_folder_volume_path}.'
+
+    logger.info(message)
+    return True, dated_folder_volume_path
+
+
+def _confirm_dir(dated_folder_volume_path: str) -> VolumeCheck:
+    result = _run('fs', 'ls', dated_folder_volume_path)
+    status = result.status()
+
+    if status not in ('completed', 'absent'):
+        logger.error(f'Error checking the directory path: {status}.')
+        return status
+
+    if status == 'absent':
+        logger.info(f'Directory is not in volume at path: {dated_folder_volume_path}.')
+        return status
+
+    logger.info(f'Directory is in volume at path: {dated_folder_volume_path}.')
+    return status
+
+
+def _make_dir(dated_folder_volume_path: str) -> VolumeCheck:
+    result = _run('fs', 'mkdirs', dated_folder_volume_path)
+    status = result.status()
+
+    if status not in ('completed', 'absent'):
+        logger.error(f'Error making directory at path: {status}.')
+        return status
+
+    if status == 'absent':
+        logger.error('`absent` status should not exist here, so something is wrong.')
+        return status
+
+    logger.info(f'Directory made at path: {dated_folder_volume_path}.')
+    return status
+
+
+def _run(*args: str) -> CliResult:
+    binary = shutil.which('databricks')
+    if binary is None:
+        logger.error('Databricks CLI is not on PATH. Install the Databricks CLI and add it to your PATH.')
+        return CliResult(missing_binary=True)
+
+    command = [binary, *args, '--profile', 'megawatties']
     try:
-        completed = subprocess.run(
-            args=args,
-            capture_output=True,
-            check=True,
-            timeout=60,
-        )
-        logger.info(f'File: {volume_record.absolute_path} exists on the Volume.')
-        volume_record.sha256 = sha256_hex(completed.stdout)
-        logger.info(f'{volume_record.sha256 = }')
-
-    except subprocess.CalledProcessError as e:
-        logger.warning(f'Command: `{" ".join(args)}` failed with exit code {e.returncode}: {e.stderr}')
-        return False
-
-    except subprocess.TimeoutExpired:
-        logger.warning(f'The command: `{" ".join(args)}` timed out.')
-        return False
-
-    except FileNotFoundError:
-        logger.warning(
-            f'Unable to call the Databricks CLI. Add the absolute path to args. Command executed: `{" ".join(args)}`')
-        return False
-
-    file_in_volume = True if volume_record.sha256 else False
-    logger.info(f'{file_in_volume = }')
-    hash_matches = True if manifest_hash == volume_record.sha256 else False
-    logger.info(f'{hash_matches = }')
-    return file_in_volume and hash_matches
-
-
-def _run(*args: str) -> subprocess.CompletedProcess | None:
-    binary = shutil.which('databricks') 
-
-
-def copy_file_to_volume(volume_record: VolumeRecord) -> bool:
-    confirm_or_make_dir(volume_record)
-    return _copy_file(volume_record)
-
-
-def confirm_or_make_dir(volume_record: VolumeRecord) -> None:
-    rel_path = Path(volume_record.relative_path)
-    kind_and_date_folders = '/'.join(rel_path.parts[0:2])
-    dated_folder_volume_path = f'dbfs:/Volumes/workspace/emi/landing/{kind_and_date_folders}'
-
-    if not _confirm_dir(dated_folder_volume_path):
-        _make_dir(dated_folder_volume_path)
-
-    return
-
-
-def _confirm_dir(dated_folder_volume_path: str) -> bool:
-    args = [
-        '/opt/homebrew/bin/databricks', 'fs', 'ls',
-        dated_folder_volume_path,
-        '--profile', 'megawatties',
-    ]
-
-    try:
-        subprocess.run(
-            args=args,
-            capture_output=True,
-            check=True,
-            timeout=60,
-        )
-        logger.info(f'Dated folder already exists on the Volume: {dated_folder_volume_path}.')
-        return True
-
-    except subprocess.CalledProcessError as e:
-        logger.warning(f'Command: `{" ".join(args)}` failed with exit code {e.returncode}: {e.stderr}')
-        return False
-
-
-def _make_dir(dated_folder_volume_path: str) -> None:
-    args = [
-        '/opt/homebrew/bin/databricks', 'fs', 'mkdirs',
-        dated_folder_volume_path,
-        '--profile', 'megawatties',
-    ]
-
-    try:
-        subprocess.run(
-            args=args,
-            capture_output=True,
-            check=True,
-            timeout=60,
-        )
-        logger.info(f'Dated folder created on the Volume: {dated_folder_volume_path}.')
-
-    except subprocess.CalledProcessError as e:
-        logger.warning(f'Command: `{" ".join(args)}` failed with exit code {e.returncode}: {e.stderr}')
-        return
-
-    except subprocess.TimeoutExpired:
-        logger.warning(f'The command: `{" ".join(args)}` timed out.')
-        return
-
-    return
-
-
-def _copy_file(volume_record: VolumeRecord) -> bool:
-    args = [
-        '/opt/homebrew/bin/databricks', 'fs', 'cp',
-        volume_record.local_file_path,
-        volume_record.absolute_path,
-        '--profile', 'megawatties',
-    ]
-
-    try:
-        subprocess.run(
-            args=args,
-            capture_output=True,
-            check=True,
-            timeout=60,
-        )
-        logger.info(f'File: {volume_record.relative_path} written to the Volume.')
-
-    except subprocess.CalledProcessError as e:
-        logger.warning(f'Command: `{" ".join(args)}` failed with exit code {e.returncode}: {e.stderr}')
-        return False
-
-    except subprocess.TimeoutExpired:
-        logger.warning(f'The command: `{" ".join(args)}` timed out.')
-        return False
-
-    return True
+        completed = subprocess.run(command, capture_output=True, check=True, timeout=60)
+    except subprocess.CalledProcessError as exc:
+        absent = b'does not exist' in (exc.stderr or b'')
+        if not absent:
+            logger.error(f'Command: `{" ".join(command)}` failed with exit code {exc.returncode}: {exc.stderr}')
+            return CliResult(unexpected_error=True)
+        return CliResult(absent=absent)
+    except subprocess.TimeoutExpired as exc:
+        logger.error(f'Command: `{" ".join(command)}` timed out after {exc.timeout} seconds.')
+        return CliResult(timeout=True)
+    return CliResult(completed=completed)

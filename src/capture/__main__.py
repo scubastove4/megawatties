@@ -3,15 +3,24 @@
     python -m capture download
     python -m capture download --start 2026-11-11 --end 2026-11-17
 """
+from __future__ import annotations
 
 import argparse
-from datetime import date, datetime
+
+from datetime import date
+from datetime import datetime
 from pathlib import Path
 
-from capture.download import download_prices, urllib_fetcher
+from capture.download import download_prices
+from capture.download import urllib_fetcher
 from capture.upload import upload_prices
-from log import get_logger, prepare_run_log, record_failure
-from shared.calendar import AUCKLAND, resolve_price_range
+from capture.volume import copy_file_to_volume
+from capture.volume import volume_match
+from log import get_logger
+from log import prepare_run_log
+from log import record_failure
+from shared.calendar import AUCKLAND
+from shared.calendar import resolve_price_range
 
 logger = get_logger(__name__)
 
@@ -64,9 +73,7 @@ def main(argv: list[str] | None = None) -> None:
             raise SystemExit(1)
 
 
-
 def prepare_run(now: datetime, args: argparse.Namespace) -> tuple[date, date, date]:
-
     prepare_run_log(now, args.log_config)
     today = args.today or now.date()
 
@@ -91,6 +98,7 @@ def _download(landing: Path, now: datetime, start: date, end: date, today: date)
             fetcher=urllib_fetcher,
         )
 
+
 def _upload(landing: Path, now: datetime, start: date, end: date, today: date) -> None:
     with record_failure(logger, "upload failed"):
         upload_prices(
@@ -98,7 +106,9 @@ def _upload(landing: Path, now: datetime, start: date, end: date, today: date) -
             end=end,
             today=today,
             now=now,
-            landing=landing
+            landing=landing,
+            matcher=volume_match,
+            copier=copy_file_to_volume
         )
 
 
