@@ -68,6 +68,10 @@ def main(argv: list[str] | None = None) -> None:
         except SystemExit:
             download_failed = True
 
+        logger.info('*'*20 + '-'*20 + '*'*20)
+        logger.info('*'*20 + '-'*20 + '*'*20)
+        logger.info('*'*20 + '-'*20 + '*'*20)
+
         try:
             _upload(args.landing, now, start, end, today)
         except SystemExit:
