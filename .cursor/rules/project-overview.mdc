@@ -10,6 +10,7 @@ alwaysApply: true
 Megawatties is a portfolio data-engineering project for New Zealand wholesale electricity prices from the Electricity Authority's EMI site. It runs on Databricks Free Edition. The laptop stages public CSVs, Prefect runs the schedule, and Databricks holds the durable Delta tables.
 
 - Capture interim and final trading-period prices, then the more detailed dispatch prices inside each period.
+    - [EMI Interim and Final Prices](https://www.emi.ea.govt.nz/Wholesale/Datasets/DispatchAndPricing/FinalEnergyPrices)
 - Keep every published version. The price a reader would see still lets the final win.
 - Show how often the final differed from the interim, and how prices move over time.
 - Leave the tables shaped so a screen could list a trading period and open it onto the dispatch prices. This project does not build that screen.
