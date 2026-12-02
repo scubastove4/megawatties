@@ -152,7 +152,7 @@ def _run(*args: str) -> CliResult:
     try:
         completed = subprocess.run(command, capture_output=True, check=True, timeout=60)
     except subprocess.CalledProcessError as exc:
-        absent = b'does not exist' in (exc.stderr or b'')
+        absent = (b'does not exist' in (exc.stderr or b'')) or (b'no such directory' in (exc.stderr or b''))
         if not absent:
             logger.error(f'Command: `{" ".join(command)}` failed with exit code {exc.returncode}: {exc.stderr}')
             return CliResult(unexpected_error=True)

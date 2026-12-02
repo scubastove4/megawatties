@@ -37,7 +37,6 @@ def upload_prices(
         start: date,
         end: date,
         today: date,
-        now: datetime,
         landing: Path,
         kind: str = 'daily',
         matcher: Matcher = volume_match,
@@ -191,18 +190,3 @@ def upload_file(*,
 
 def validate_local_file(file_path: Path, manifest_hash: str) -> bool:
     return _disk_matches(file_path, manifest_hash)
-
-# if __name__ == '__main__':
-#     from shared.calendar import AUCKLAND
-#     from log import prepare_run_log
-#
-#     s = date(2026, 11, 10)
-#     e = date(2026, 11, 13)
-#     t = date.today()
-#     n = datetime.now(AUCKLAND)
-#     l = Path('data/landing')
-#     k = 'daily'
-#
-#     prepare_run_log(n)
-#
-#     upload_prices(start=s, end=e, today=t, now=n, landing=l, kind=k)

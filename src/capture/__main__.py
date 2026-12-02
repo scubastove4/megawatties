@@ -2,6 +2,15 @@
 
     python -m capture download
     python -m capture download --start 2026-11-11 --end 2026-11-17
+    python -m capture download --start 2026-11-11 --end 2026-11-17 --today 2026-11-17
+
+    python -m capture upload
+    python -m capture upload --start 2026-11-11 --end 2026-11-17
+    python -m capture upload --start 2026-11-11 --end 2026-11-17 --today 2026-11-17
+
+    python -m capture download/upload
+    python -m capture download/upload --start 2026-11-11 --end 2026-11-17
+    python -m capture download/upload --start 2026-11-11 --end 2026-11-17 --today 2026-11-17
 """
 from __future__ import annotations
 
@@ -37,7 +46,7 @@ def main(argv: list[str] | None = None) -> None:
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("download", parents=[options])
     subparsers.add_parser("upload", parents=[options])
-    subparsers.add_parser("download/upload", parents=[options])
+    subparsers.add_parser("download-upload", parents=[options])
 
     args = parser.parse_args(argv)
 
@@ -50,7 +59,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "upload":
         _upload(args.landing, now, start, end, today)
 
-    elif args.command == "download/upload":
+    elif args.command == "download-upload":
         download_failed = False
         upload_failed = False
 
@@ -66,7 +75,7 @@ def main(argv: list[str] | None = None) -> None:
 
         if download_failed or upload_failed:
             logger.error(
-                "command=download/upload finished download_failed=%s upload_failed=%s",
+                "command=download-upload finished download_failed=%s upload_failed=%s",
                 download_failed,
                 upload_failed,
             )
@@ -105,7 +114,6 @@ def _upload(landing: Path, now: datetime, start: date, end: date, today: date) -
             start=start,
             end=end,
             today=today,
-            now=now,
             landing=landing,
             matcher=volume_match,
             copier=copy_file_to_volume
