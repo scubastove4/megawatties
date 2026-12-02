@@ -112,7 +112,7 @@ def _download(landing: Path, now: datetime, start: date, end: date, today: date)
         )
 
 
-def _upload(landing: Path, now: datetime, start: date, end: date, today: date) -> None:
+def _upload(landing: Path, start: date, end: date, today: date) -> None:
     with record_failure(logger, "upload failed"):
         upload_prices(
             start=start,

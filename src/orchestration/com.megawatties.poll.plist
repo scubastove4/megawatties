@@ -38,5 +38,10 @@
   <string>/<path to projects folder>/megawatties/logs/poll.out.log</string>
   <key>StandardErrorPath</key>
   <string>/<path to projects folder>/megawatties/logs/poll.err.log</string>
+  <key>EnvironmentVariables</key>
+    <dict>
+      <key>PATH</key>
+      <string><path to homebrew bin></string>
+    </dict>
 </dict>
 </plist>
