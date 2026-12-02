@@ -57,7 +57,7 @@ def main(argv: list[str] | None = None) -> None:
         _download(args.landing, now, start, end, today)
 
     elif args.command == "upload":
-        _upload(args.landing, now, start, end, today)
+        _upload(args.landing, start, end, today)
 
     elif args.command == "download-upload":
         download_failed = False
@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> None:
         logger.info('*'*20 + '-'*20 + '*'*20)
 
         try:
-            _upload(args.landing, now, start, end, today)
+            _upload(args.landing, start, end, today)
         except SystemExit:
             upload_failed = True
 
