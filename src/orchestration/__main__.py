@@ -8,9 +8,14 @@ import argparse
 from datetime import datetime
 from pathlib import Path
 
-from log import prepare_run_log
+from log import get_logger, prepare_run_log, record_failure
 from orchestration.poll import run_poll
 from shared.calendar import AUCKLAND
+
+logger = get_logger("orchestration.poll")
+
+POLL_CRON = "30 9,15,18 * * *"
+POLL_TIMEZONE = "Pacific/Auckland"
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -24,19 +29,20 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "poll":
         now = datetime.now(AUCKLAND)
         prepare_run_log(now, args.log_config)
-        run_poll(now=now, landing=args.landing)
+        with record_failure(logger, "poll failed"):
+            run_poll(now=now, landing=args.landing)
         return
     _serve()
 
 
-def _serve() -> None:
+def _serve(cron: str = POLL_CRON, timezone: str = POLL_TIMEZONE) -> None:
     try:
         from orchestration.flow import serve_poll
     except ModuleNotFoundError as exc:
         if exc.name != "prefect":
             raise
         raise SystemExit("Install the orchestration extra: pip install -e '.[orchestration]'") from exc
-    serve_poll()
+    serve_poll(cron=cron, timezone=timezone)
 
 
 if __name__ == "__main__":

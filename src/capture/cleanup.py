@@ -3,6 +3,7 @@
 The download command does not call this. A later upload step marks files uploaded,
 and orchestration calls `delete_closed_files` on a schedule.
 """
+from __future__ import annotations
 
 from datetime import date, datetime
 from pathlib import Path
