@@ -1,6 +1,6 @@
 # Bronze energy prices
 
-Create `workspace.emi.bronze_energy_price` and load the one final already in the volume. This does not upload other dates, create a job, redeploy the bundle, or delete local files.
+Steps 1–6 created `workspace.emi.bronze_energy_price` and loaded the one final already in the volume. That load did not upload other dates, create a job, redeploy the bundle, or delete local files. The repeating volume-to-bronze job is specified after those steps. Its code is not written yet.
 
 The catalog is `workspace`. The schema is `emi`. The volume is `workspace.emi.landing`. Use the serverless SQL warehouse that is already there. Do not create a warehouse.
 
@@ -119,6 +119,26 @@ FROM workspace.emi.ingested_files;
 
 Expect one row: that source path, that checksum, and 329269 bytes.
 
-## 6. Stop
+## 6. The one-file load is done
 
-The bronze table holds the 10 November final, and `ingested_files` holds its checksum. This load was confirmed: 11808 rows are in `bronze_energy_price`, the checksum row is in `ingested_files`, and running the insert again added no rows. Leave every other date on the laptop. Do not create a Databricks job, redeploy the bundle, load another file, or build silver and gold.
+The bronze table holds the 10 November final, and `ingested_files` holds its checksum. This load was confirmed: 11808 rows are in `bronze_energy_price`, the checksum row is in `ingested_files`, and running the insert again added no rows.
+
+## 7. The one-date load
+
+The load runs in the Databricks workspace. The laptop deploys it and can start a run. The Python executes on serverless compute, reads the volume, and writes the two Delta tables. It does not see `data/landing/` on the laptop, and it does not call EMI.
+
+`databricks bundle deploy` uploads `src/ingestion/` and `src/shared/` into the `dev` bundle folder and creates the job definition. `src/capture/` and `src/orchestration/` stay on the laptop. Starting the job, from the workspace Jobs page or from `databricks bundle run`, asks Databricks to run that definition once. The run is given one trading date. Serverless compute starts, runs the task for that date, and shuts down. The run log is on that job run. The poll does not start this job yet, and the job does not delete local CSVs.
+
+The first code on this branch is that one-date load. A wrapper that passes dates into it comes later on this branch. The load does not look at any other date. Different dates do not share files, so the wrapper can run one date per task and run those tasks at the same time. The same date stays on one run, so two tasks cannot both pass the checksum check and insert the same file. How many dates this Free Edition workspace can run at once is a check for that wrapper, not for the first load.
+
+The load reads `daily/YYYY-MM-DD/` for the date it was given. That folder may contain `YYYYMMDD_FinalEnergyPrices.csv` and `YYYYMMDD_FinalEnergyPrices_I.csv`. Each file has its own checksum. A missing interim or final is normal. Monthly files stay out of this load until the `ByMonth/` header is confirmed. A run for 10 November skips the final already in both tables.
+
+For each file in that folder:
+
+1. Hash the file bytes. If that checksum is already in `ingested_files`, mark the file skipped and continue with the other file for this date.
+2. Require the header line to be exactly `TradingDate,TradingPeriod,PointOfConnection,DollarsPerMegawattHour`. An extra column fails this file. Log the failure, write no rows, and continue with the other file.
+3. Count the data rows, excluding the header. Insert those rows into `bronze_energy_price` as text, with the source path, the filename status (`_I` is `interim`, otherwise `final`), a null `file_modified_at`, the ingest time, and the file checksum. In the same commit, insert `ingested_files` with the source path, that checksum, and the byte size. Commit only when the data-row count is the number of rows the insert writes.
+4. If the count does not match, commit nothing for this file. Log the failure and continue with the other file.
+5. Log the file as loaded.
+
+A new checksum for a path that was loaded before is a new version. The old rows stay. The run lists the loaded, skipped, and failed files for this date. If either file failed, the task exits with a failure. A file that loaded on this run stays loaded.

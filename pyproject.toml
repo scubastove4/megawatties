@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "holidays>=0.60",
     "pyyaml>=6",
+    "pyspark>=4.3.0"
 ]
 
 [project.optional-dependencies]
