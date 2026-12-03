@@ -1,6 +1,13 @@
-from pyspark.sql import SparkSession
-import logging
+from __future__ import annotations
 
+from pathlib import Path
+
+from pyspark.sql import SparkSession
+from pyspark.sql import DataFrame
+
+from log import get_logger
+
+logger = get_logger(__name__)
 
 spark: SparkSession | None = None
 
@@ -12,7 +19,7 @@ DEFAULT_CONFIG = {
 }
 
 
-def build_spark_session(logger: logging.Logger, app_name: str, local: bool = False) -> None:
+def build_spark_session(app_name: str, local: bool = False) -> None:
     global spark
     if spark is not None:
         logger.info("Spark session already built")
@@ -27,7 +34,7 @@ def build_spark_session(logger: logging.Logger, app_name: str, local: bool = Fal
     return None
 
 
-def close_spark_session(logger: logging.Logger) -> None:
+def close_spark_session() -> None:
     global spark
     if spark is None:
         logger.info("Spark session already closed")
@@ -38,9 +45,18 @@ def close_spark_session(logger: logging.Logger) -> None:
     return None
 
 
-def get_spark_session(logger: logging.Logger) -> SparkSession:
+def get_spark_session() -> SparkSession:
     global spark
     if spark is None:
         logger.error("Spark session not built")
         raise RuntimeError("Spark session not built")
     return spark
+
+
+def _read_csv(path: Path, **options):
+    logger.info(f'Reading CSV file at {path = }')
+    return spark.read.format('csv').options(**options).load(str(path))
+
+
+def _write(df: DataFrame):
+    pass
